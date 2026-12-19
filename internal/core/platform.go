@@ -37,6 +37,23 @@ type SensorConfig struct {
 	Filters          []Filter `yaml:"filters"`
 }
 
+// NumberConfig adds the options of number entities: the range, step, unit and how Home Assistant
+// shows it.
+type NumberConfig struct {
+	EntityConfig `yaml:",inline"`
+	Min          *float64 `yaml:"min_value"`
+	Max          *float64 `yaml:"max_value"`
+	Step         float64  `yaml:"step"`
+	Unit         string   `yaml:"unit_of_measurement"`
+	Mode         string   `yaml:"mode"`
+}
+
+// SelectConfig adds the options a select offers.
+type SelectConfig struct {
+	EntityConfig `yaml:",inline"`
+	Options      []string `yaml:"options"`
+}
+
 // Polling adds update_interval. Platforms that poll embed it.
 type Polling struct {
 	UpdateInterval config.Duration `yaml:"update_interval"`
@@ -179,6 +196,54 @@ func (s *Setup) newEntity(c EntityConfig, sc *SensorConfig, info Info) (*Entity,
 		return nil, s.Errorf("%v", err)
 	}
 	return e, nil
+}
+
+var numberModes = []string{"auto", "box", "slider"}
+
+// NewNumber registers a number entity. min_value and max_value are required; step defaults to 1.
+func (s *Setup) NewNumber(c NumberConfig, defaults Info) (*Entity, error) {
+	if c.Min == nil || c.Max == nil {
+		return nil, s.Errorf("min_value and max_value are required")
+	}
+	if *c.Max <= *c.Min {
+		return nil, s.Errorf("max_value must be greater than min_value")
+	}
+	if c.Step < 0 {
+		return nil, s.Errorf("step must be positive")
+	}
+	defaults.Min, defaults.Max, defaults.Step = *c.Min, *c.Max, c.Step
+	if defaults.Step == 0 {
+		defaults.Step = 1
+	}
+	if c.Unit != "" {
+		defaults.Unit = c.Unit
+	}
+	if c.Mode != "" {
+		defaults.Mode = c.Mode
+	}
+	if defaults.Mode == "" {
+		defaults.Mode = "auto"
+	}
+	if !slices.Contains(numberModes, defaults.Mode) {
+		return nil, s.Errorf("mode %q: use auto, box or slider", defaults.Mode)
+	}
+	return s.newEntity(c.EntityConfig, nil, defaults)
+}
+
+// NewSelect registers a select entity with at least one option.
+func (s *Setup) NewSelect(c SelectConfig, defaults Info) (*Entity, error) {
+	if len(c.Options) == 0 {
+		return nil, s.Errorf("options is required: the list of choices")
+	}
+	seen := map[string]bool{}
+	for _, o := range c.Options {
+		if o == "" || seen[o] {
+			return nil, s.Errorf("options must be distinct and not empty (%q)", o)
+		}
+		seen[o] = true
+	}
+	defaults.Options = slices.Clone(c.Options)
+	return s.newEntity(c.EntityConfig, nil, defaults)
 }
 
 // Run starts fn when the agent starts. fn returns when ctx ends.

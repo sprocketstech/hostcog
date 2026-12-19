@@ -312,6 +312,30 @@ func (c *conn) handle(ctx context.Context, typ uint16, payload []byte) (quit boo
 			}
 		})
 		c.command(ctx, key, core.Command{})
+	case msgNumberCommandRequest:
+		var key uint32
+		var v float32
+		_ = decode(payload, func(f field) {
+			switch f.num {
+			case 1:
+				key = uint32(f.v)
+			case 2:
+				v = math.Float32frombits(uint32(f.v))
+			}
+		})
+		c.command(ctx, key, core.Command{Float: float64(v)})
+	case msgSelectCommandRequest:
+		var key uint32
+		var v string
+		_ = decode(payload, func(f field) {
+			switch f.num {
+			case 1:
+				key = uint32(f.v)
+			case 2:
+				v = string(f.bytes)
+			}
+		})
+		c.command(ctx, key, core.Command{Text: v})
 	case msgDeviceCapabilitiesRequest:
 		c.send(msgDeviceCapabilitiesResponse, nil) // no proxies, no voice
 	case msgSubscribeHomeassistantServices, msgSubscribeHomeAssistantStates, msgGetTimeResponse:
@@ -383,6 +407,23 @@ func (c *conn) listEntity(ent *core.Entity) (uint16, []byte, bool) {
 		e.u32(7, entityCategory(i.EntityCategory))
 		e.str(8, i.DeviceClass)
 		return msgListEntitiesButtonResponse, e.b, true
+	case core.Number:
+		e.str(5, i.Icon)
+		e.float(6, float32(i.Min))
+		e.float(7, float32(i.Max))
+		e.float(8, float32(i.Step))
+		e.boolean(9, i.DisabledByDefault)
+		e.u32(10, entityCategory(i.EntityCategory))
+		e.str(11, i.Unit)
+		e.u32(12, numberMode(i.Mode))
+		e.str(13, i.DeviceClass)
+		return msgListEntitiesNumberResponse, e.b, true
+	case core.Select:
+		e.str(5, i.Icon)
+		e.strs(6, i.Options)
+		e.boolean(7, i.DisabledByDefault)
+		e.u32(8, entityCategory(i.EntityCategory))
+		return msgListEntitiesSelectResponse, e.b, true
 	}
 	return 0, nil, false
 }
@@ -413,6 +454,20 @@ func stateMessage(ent *core.Entity, s core.State) (uint16, []byte, bool) {
 		}
 		e.boolean(3, s.Missing)
 		return msgTextSensorStateResponse, e.b, true
+	case core.Number:
+		v := float32(s.Float)
+		if s.Missing {
+			v = float32(math.NaN())
+		}
+		e.float(2, v)
+		e.boolean(3, s.Missing)
+		return msgNumberStateResponse, e.b, true
+	case core.Select:
+		if !s.Missing {
+			e.str(2, s.Text)
+		}
+		e.boolean(3, s.Missing)
+		return msgSelectStateResponse, e.b, true
 	}
 	return 0, nil, false
 }

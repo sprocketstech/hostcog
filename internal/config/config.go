@@ -290,6 +290,15 @@ func (c *Command) UnmarshalYAML(n *yaml.Node) error {
 // IsZero reports whether no command was given.
 func (c Command) IsZero() bool { return len(c.Args) == 0 }
 
+// With returns a copy with every "{value}" in its arguments replaced by v.
+func (c Command) With(v string) Command {
+	args := make([]string, len(c.Args))
+	for i, a := range c.Args {
+		args[i] = strings.ReplaceAll(a, "{value}", v)
+	}
+	return Command{Args: args, Shell: c.Shell}
+}
+
 func (c Command) String() string {
 	if c.Shell {
 		return c.Args[0]

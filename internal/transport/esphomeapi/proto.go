@@ -40,6 +40,12 @@ const (
 	msgSubscribeHomeassistantServices   = 34
 	msgGetTimeResponse                  = 37
 	msgSubscribeHomeAssistantStates     = 38
+	msgListEntitiesNumberResponse       = 49
+	msgNumberStateResponse              = 50
+	msgNumberCommandRequest             = 51
+	msgListEntitiesSelectResponse       = 52
+	msgSelectStateResponse              = 53
+	msgSelectCommandRequest             = 54
 	msgListEntitiesButtonResponse       = 61
 	msgButtonCommandRequest             = 62
 	msgDeviceCapabilitiesRequest        = 149
@@ -94,6 +100,14 @@ func (e *enc) i32(n protowire.Number, v int32) {
 	}
 	e.b = protowire.AppendTag(e.b, n, protowire.VarintType)
 	e.b = protowire.AppendVarint(e.b, uint64(int64(v)))
+}
+
+// strs encodes a repeated string field.
+func (e *enc) strs(n protowire.Number, ss []string) {
+	for _, s := range ss {
+		e.b = protowire.AppendTag(e.b, n, protowire.BytesType)
+		e.b = protowire.AppendString(e.b, s)
+	}
 }
 
 // fixed32 is always written: ESPHome marks keys (force) = true.
@@ -158,6 +172,16 @@ func entityCategory(c string) uint32 {
 	case "config":
 		return 1
 	case "diagnostic":
+		return 2
+	}
+	return 0
+}
+
+func numberMode(m string) uint32 {
+	switch m {
+	case "box":
+		return 1
+	case "slider":
 		return 2
 	}
 	return 0

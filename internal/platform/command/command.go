@@ -1,6 +1,6 @@
 // Package command turns command lines into entities: a sensor or text sensor reads a command's output,
 // a binary sensor its exit code, a switch runs one command to turn on and another to turn off, a button
-// runs a command. Only commands written in the configuration ever run; transports can't send any.
+// runs a command, and a number or select runs a command with the chosen value. Only commands written in the configuration ever run; transports can't send any.
 package command
 
 import (
@@ -24,6 +24,8 @@ func init() {
 	core.RegisterPlatform(core.BinarySensor, "command", newBinary)
 	core.RegisterPlatform(core.Switch, "command", newSwitch)
 	core.RegisterPlatform(core.Button, "command", newButton)
+	core.RegisterPlatform(core.Number, "command", newNumber)
+	core.RegisterPlatform(core.Select, "command", newSelect)
 }
 
 type runOpts struct {
@@ -264,4 +266,136 @@ func newButton(s *core.Setup, n *yaml.Node) error {
 		return nil
 	})
 	return nil
+}
+
+// --- number and select: a set command given the value, an optional state command reading it back ---
+
+type valueConfig struct {
+	core.Polling `yaml:",inline"`
+	Set          config.Command  `yaml:"set"`
+	State        config.Command  `yaml:"state"`
+	Timeout      config.Duration `yaml:"timeout"`
+}
+
+type numberConfig struct {
+	core.NumberConfig `yaml:",inline"`
+	valueConfig       `yaml:",inline"`
+}
+
+type selectConfig struct {
+	core.SelectConfig `yaml:",inline"`
+	valueConfig       `yaml:",inline"`
+}
+
+func newNumber(s *core.Setup, n *yaml.Node) error {
+	var c numberConfig
+	if err := config.Decode(n, &c); err != nil {
+		return err
+	}
+	if c.Set.IsZero() {
+		return fmt.Errorf("set is required: the command that applies {value}")
+	}
+	e, err := s.NewNumber(c.NumberConfig, core.Info{Icon: "mdi:console"})
+	if err != nil {
+		return err
+	}
+	read := func(out string) (core.State, error) {
+		v, err := strconv.ParseFloat(number.FindString(out), 64)
+		if err != nil {
+			return core.State{}, fmt.Errorf("no number in the output %q", strings.TrimSpace(out))
+		}
+		return core.State{Float: v}, nil
+	}
+	format := func(cmd core.Command) (string, core.State) {
+		return strconv.FormatFloat(cmd.Float, 'f', -1, 64), core.State{Float: cmd.Float}
+	}
+	valueEntity(s, e, c.valueConfig, read, format)
+	return nil
+}
+
+func newSelect(s *core.Setup, n *yaml.Node) error {
+	var c selectConfig
+	if err := config.Decode(n, &c); err != nil {
+		return err
+	}
+	if c.Set.IsZero() {
+		return fmt.Errorf("set is required: the command that applies {value}")
+	}
+	e, err := s.NewSelect(c.SelectConfig, core.Info{Icon: "mdi:console"})
+	if err != nil {
+		return err
+	}
+	opts := c.Options
+	read := func(out string) (core.State, error) {
+		v := strings.TrimSpace(out)
+		for _, o := range opts {
+			if strings.EqualFold(o, v) {
+				return core.State{Text: o}, nil
+			}
+		}
+		return core.State{}, fmt.Errorf("output %q is not one of the options", v)
+	}
+	format := func(cmd core.Command) (string, core.State) {
+		return cmd.Text, core.State{Text: cmd.Text}
+	}
+	valueEntity(s, e, c.valueConfig, read, format)
+	return nil
+}
+
+// valueEntity wires a number or select: commands run set with the value; state, if given, is polled and
+// run after each set. Without state the entity reports the last value set (unknown until then).
+func valueEntity(s *core.Setup, e *core.Entity, c valueConfig,
+	read func(string) (core.State, error), format func(core.Command) (string, core.State)) {
+	timeout := runOpts{Timeout: c.Timeout}.timeout()
+	var mu sync.Mutex
+	var w core.WarnOnce
+	poll := func(ctx context.Context) {
+		if c.State.IsZero() {
+			return
+		}
+		res, ok := run(ctx, s, &w, e.Info().ID, c.State, timeout)
+		if !ok || res.ExitCode != 0 {
+			if ok {
+				w.Warn(s.Log, "state command exited non-zero", "entity", e.Info().ID, "code", res.ExitCode, "stderr", res.Stderr)
+			}
+			e.PublishMissing()
+			return
+		}
+		st, err := read(res.Stdout)
+		if err != nil {
+			w.Warn(s.Log, "state command output not understood", "entity", e.Info().ID, "err", err)
+			e.PublishMissing()
+			return
+		}
+		w.Clear()
+		e.Publish(st)
+	}
+	e.OnCommand(func(ctx context.Context, cmd core.Command) error {
+		mu.Lock()
+		defer mu.Unlock()
+		v, st := format(cmd)
+		res, err := execx.RunEnv(ctx, c.Set.With(v), timeout, []string{"HOSTCOG_VALUE=" + v})
+		if err != nil {
+			return err
+		}
+		if res.ExitCode != 0 {
+			poll(ctx)
+			return fmt.Errorf("set exited with %d: %s", res.ExitCode, res.Stderr)
+		}
+		if c.State.IsZero() {
+			e.Publish(st)
+		} else {
+			poll(ctx)
+		}
+		return nil
+	})
+	if c.State.IsZero() {
+		e.PublishMissing()
+		return
+	}
+	s.Poll(c.Every(time.Minute), func(ctx context.Context) {
+		mu.Lock()
+		defer mu.Unlock()
+		poll(ctx)
+	})
 }

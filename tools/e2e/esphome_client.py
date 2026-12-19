@@ -2,14 +2,16 @@
 
     uv venv .venv && uv pip install --python .venv aioesphomeapi
     .venv/bin/python tools/e2e/esphome_client.py HOST [--port 6053] [--key KEY] [--press NAME] [--toggle NAME]
+        [--number NAME=VALUE] [--select NAME=OPTION]
 
 Prints the device, every entity and its state. --toggle turns a switch on and off again; --press presses
-a button. Both need control enabled on the transport.
+a button; --number and --select set a value and print the state that comes back. All need control
+enabled on the transport.
 """
 import argparse
 import asyncio
 
-from aioesphomeapi import APIClient, ButtonInfo, SwitchInfo
+from aioesphomeapi import APIClient, ButtonInfo, NumberInfo, SelectInfo, SwitchInfo
 
 
 async def main() -> None:
@@ -19,6 +21,8 @@ async def main() -> None:
     p.add_argument("--key", help="esphome_api encryption key (base64)")
     p.add_argument("--toggle", help="name of a switch to turn on and off")
     p.add_argument("--press", help="name of a button to press")
+    p.add_argument("--number", action="append", default=[], help="NAME=VALUE: set a number")
+    p.add_argument("--select", action="append", default=[], help="NAME=OPTION: choose a select option")
     a = p.parse_args()
 
     cli = APIClient(a.host, a.port, None, noise_psk=a.key, client_info="hostcog-e2e")
@@ -39,7 +43,12 @@ async def main() -> None:
         else:
             shown = repr(s.state)
         unit = getattr(e, "unit_of_measurement", "")
-        print(f"  {type(e).__name__.removesuffix('Info'):13} {e.name!r:30} {shown} {unit}")
+        extra = ""
+        if isinstance(e, NumberInfo):
+            extra = f" [{e.min_value}..{e.max_value} step {e.step} mode {e.mode.name}]"
+        elif isinstance(e, SelectInfo):
+            extra = f" {e.options}"
+        print(f"  {type(e).__name__.removesuffix('Info'):13} {e.name!r:30} {shown} {unit}{extra}")
 
     by_name = {e.name: e for e in entities}
     if a.toggle:
@@ -55,6 +64,20 @@ async def main() -> None:
         cli.button_command(btn.key)
         await asyncio.sleep(1)
         print(f"pressed {a.press}")
+    for arg in a.number:
+        name, value = arg.split("=", 1)
+        num = by_name[name]
+        assert isinstance(num, NumberInfo), f"{name} is not a number"
+        cli.number_command(num.key, float(value))
+        await asyncio.sleep(2)
+        print(f"{name} = {value} -> {states[num.key].state}")
+    for arg in a.select:
+        name, option = arg.split("=", 1)
+        sel = by_name[name]
+        assert isinstance(sel, SelectInfo), f"{name} is not a select"
+        cli.select_command(sel.key, option)
+        await asyncio.sleep(2)
+        print(f"{name} = {option} -> {states[sel.key].state!r}")
     await cli.disconnect()
 
 

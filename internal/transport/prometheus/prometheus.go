@@ -102,6 +102,10 @@ func (t *transport) serve(w http.ResponseWriter, _ *http.Request) {
 			line = fmt.Sprintf("hostcog_%s{id=%s,name=%s} %d", i.Domain, q(i.ID), q(i.Name), v)
 		case core.TextSensor:
 			line = fmt.Sprintf("hostcog_text_sensor_info{id=%s,name=%s,value=%s} 1", q(i.ID), q(i.Name), q(s.Text))
+		case core.Number:
+			line = fmt.Sprintf("hostcog_number{id=%s,name=%s,unit=%s} %s", q(i.ID), q(i.Name), q(i.Unit), num(s.Float))
+		case core.Select:
+			line = fmt.Sprintf("hostcog_select_info{id=%s,name=%s,option=%s} 1", q(i.ID), q(i.Name), q(s.Text))
 		default:
 			continue
 		}
@@ -112,6 +116,8 @@ func (t *transport) serve(w http.ResponseWriter, _ *http.Request) {
 		core.BinarySensor: "hostcog_binary_sensor Binary sensor states (1 on, 0 off).",
 		core.Switch:       "hostcog_switch Switch states (1 on, 0 off).",
 		core.TextSensor:   "hostcog_text_sensor_info Text sensor values, as labels.",
+		core.Number:       "hostcog_number Number entity values.",
+		core.Select:       "hostcog_select_info Selected options, as labels.",
 	}
 	for _, d := range core.Domains {
 		lines := groups[d]

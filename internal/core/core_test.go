@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -137,5 +138,61 @@ func TestSensorDefaultsAndOverrides(t *testing.T) {
 	}
 	if _, err := setup(reg, Sensor).NewSensor(SensorConfig{EntityConfig: EntityConfig{Name: "U"}, StateClass: "bogus"}, Info{}); err == nil {
 		t.Error("bad state_class accepted")
+	}
+}
+
+func TestNumberAndSelect(t *testing.T) {
+	reg := NewRegistry()
+	f := func(v float64) *float64 { return &v }
+	if _, err := setup(reg, Number).NewNumber(NumberConfig{EntityConfig: EntityConfig{Name: "No range"}}, Info{}); err == nil {
+		t.Error("number without min_value/max_value accepted")
+	}
+	if _, err := setup(reg, Number).NewNumber(NumberConfig{EntityConfig: EntityConfig{Name: "Bad"}, Min: f(5), Max: f(5)}, Info{}); err == nil {
+		t.Error("max_value == min_value accepted")
+	}
+	if _, err := setup(reg, Number).NewNumber(NumberConfig{EntityConfig: EntityConfig{Name: "Mode"}, Min: f(0), Max: f(1), Mode: "dial"}, Info{}); err == nil {
+		t.Error("unknown mode accepted")
+	}
+	vol, err := setup(reg, Number).NewNumber(NumberConfig{EntityConfig: EntityConfig{Name: "Volume"}, Min: f(0), Max: f(100), Unit: "%"}, Info{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := vol.Info(); i.Step != 1 || i.Mode != "auto" || i.Unit != "%" {
+		t.Errorf("number defaults: %+v", i)
+	}
+	if _, err := setup(reg, Select).NewSelect(SelectConfig{EntityConfig: EntityConfig{Name: "Dup"}, Options: []string{"a", "a"}}, Info{}); err == nil {
+		t.Error("duplicate options accepted")
+	}
+	mode, err := setup(reg, Select).NewSelect(SelectConfig{EntityConfig: EntityConfig{Name: "Profile"}, Options: []string{"quiet", "normal"}}, Info{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []Command
+	vol.OnCommand(func(_ context.Context, c Command) error { got = append(got, c); return nil })
+	mode.OnCommand(func(_ context.Context, c Command) error { got = append(got, c); return nil })
+	v := NewView(reg, "api", ControlPolicy{Enabled: true}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx := context.Background()
+	for _, tc := range []struct {
+		e  *Entity
+		c  Command
+		ok bool
+	}{
+		{vol, Command{Float: 40}, true},
+		{vol, Command{Float: 101}, false},
+		{vol, Command{Float: -1}, false},
+		{vol, Command{Float: math.NaN()}, false},
+		{mode, Command{Text: "quiet"}, true},
+		{mode, Command{Text: "Quiet"}, false},
+	} {
+		if err := v.Command(ctx, tc.e, tc.c); (err == nil) != tc.ok {
+			t.Errorf("%s %+v: err %v, want ok=%v", tc.e.Info().ID, tc.c, err, tc.ok)
+		}
+	}
+	if len(got) != 2 || got[0].Float != 40 || got[1].Text != "quiet" {
+		t.Errorf("commands carried out: %+v", got)
+	}
+	vol.PublishFloat(math.NaN())
+	if s, _ := vol.State(); !s.Missing {
+		t.Error("NaN number state not reported missing")
 	}
 }

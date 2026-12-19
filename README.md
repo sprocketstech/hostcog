@@ -83,7 +83,7 @@ sudo hostcog service install -user pi        # GPIO needs the gpio group, which 
 ## Configuration
 
 A configuration has these sections: `hostcog`, `logger`, `transports`, and one per entity domain:
-`sensor`, `binary_sensor`, `text_sensor`, `switch`, `button`. `!secret name` reads `secrets.yaml` next to
+`sensor`, `binary_sensor`, `text_sensor`, `switch`, `button`, `number`, `select`. `!secret name` reads `secrets.yaml` next to
 the file; `!env VAR` (or `!env VAR:-default`) reads an environment variable. Durations are written
 `500ms`, `10s`, `5min`, `1h`.
 
@@ -114,6 +114,10 @@ Sensors also take `unit_of_measurement`, `accuracy_decimals`, `state_class` (`me
 `total_increasing`), `force_update`, and `filters`, applied in order:
 `multiply`, `offset`, `round` (decimals), `delta` (drop changes smaller than this), `clamp_min`, `clamp_max`.
 
+Numbers take `min_value` and `max_value` (both required), `step` (default 1), `unit_of_measurement` and
+`mode` (`auto`, `box`, `slider`). Selects take `options`, the list of choices. hostcog refuses a value
+outside the range or the options, whichever transport sent it.
+
 ### Platforms
 
 | Domain | Platform | Options | Systems |
@@ -143,9 +147,33 @@ Sensors also take `unit_of_measurement`, `accuracy_decimals`, `state_class` (`me
 | button | `power` | `action`: `reboot`, `shutdown`, `sleep`, `hibernate`, `lock` | Linux, Windows, macOS |
 | button | `restart` | restarts hostcog (through the service manager) | all |
 | button | `command` | `command`, `timeout` | all |
+| number | `command` | `set` (gets the value), `state` (optional; the first number in its output), `timeout` | all |
+| select | `command` | `set` (gets the option), `state` (optional; its output, matched to an option), `timeout` | all |
 
 A `command` is a string, run by the system shell (`/bin/sh -c`, `cmd.exe /C`), or a list, run directly:
 `command: ["systemctl", "restart", "nginx"]`.
+
+A number's or select's `set` command receives the value in two ways: `{value}` anywhere in the command
+is replaced by it, and the environment variable `HOSTCOG_VALUE` holds it. Without a `state` command the
+entity reports the last value set, and is unknown until then.
+
+```yaml
+number:
+  - platform: command
+    name: Volume
+    min_value: 0
+    max_value: 100
+    step: 5
+    unit_of_measurement: "%"
+    set: amixer -q set Master {value}%
+    state: amixer get Master | grep -o '[0-9]*%' | head -1
+select:
+  - platform: command
+    name: Power profile
+    options: [power-saver, balanced, performance]
+    set: [powerprofilesctl, set, "{value}"]
+    state: powerprofilesctl get
+```
 
 GPIO pins: `pin: 17`, `pin: GPIO17`, or
 

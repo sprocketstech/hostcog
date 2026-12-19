@@ -185,7 +185,9 @@ func (t *transport) publishState(e *core.Entity, s core.State) {
 		payload = "None" // Home Assistant's MQTT entities read this as unknown
 	case i.Domain == core.Sensor:
 		payload = strconv.FormatFloat(s.Float, 'f', max(i.AccuracyDecimals, 0), 64)
-	case i.Domain == core.TextSensor:
+	case i.Domain == core.Number:
+		payload = strconv.FormatFloat(s.Float, 'f', -1, 64)
+	case i.Domain == core.TextSensor, i.Domain == core.Select:
 		payload = s.Text
 	case s.Bool:
 		payload = "ON"
@@ -207,9 +209,19 @@ func (t *transport) onCommand(_ paho.Client, m paho.Message) {
 		t.s.Log.Warn("command for an unknown entity", "topic", m.Topic())
 		return
 	}
-	payload := strings.ToUpper(strings.TrimSpace(string(m.Payload())))
+	raw := strings.TrimSpace(string(m.Payload()))
+	payload := strings.ToUpper(raw)
 	var cmd core.Command
 	switch e.Info().Domain {
+	case core.Number:
+		v, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			t.s.Log.Warn("number command must be a number", "topic", m.Topic(), "payload", raw)
+			return
+		}
+		cmd.Float = v
+	case core.Select:
+		cmd.Text = raw
 	case core.Switch:
 		switch payload {
 		case "ON", "1", "TRUE":
@@ -243,6 +255,10 @@ func (t *transport) announce(e *core.Entity) {
 	case core.Button:
 		if !control {
 			return
+		}
+	case core.Number, core.Select:
+		if !control {
+			component = "sensor" // read-only here: show the value only
 		}
 	}
 	cfg := map[string]any{
@@ -294,6 +310,20 @@ func (t *transport) announce(e *core.Entity) {
 	case core.Button:
 		cfg["command_topic"] = t.commandTopic(e)
 		cfg["payload_press"] = "PRESS"
+	case core.Number:
+		set("unit_of_measurement", i.Unit)
+		if control {
+			cfg["command_topic"] = t.commandTopic(e)
+			cfg["min"], cfg["max"], cfg["step"] = i.Min, i.Max, i.Step
+			cfg["mode"] = i.Mode
+		} else {
+			delete(cfg, "device_class") // number device classes needn't be valid sensor ones
+		}
+	case core.Select:
+		if control {
+			cfg["command_topic"] = t.commandTopic(e)
+			cfg["options"] = i.Options
+		}
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {

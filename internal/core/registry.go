@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
+	"slices"
 	"sync"
 	"time"
 )
@@ -155,10 +157,19 @@ func (v *View) Command(ctx context.Context, e *Entity, cmd Command) error {
 		log.Warn("command refused", "reason", ErrNotPermitted)
 		return ErrNotPermitted
 	}
+	if err := e.checkCommand(cmd); err != nil {
+		log.Warn("command refused", "reason", err)
+		return err
+	}
 	fn := e.commandFunc()
-	if e.info.Domain == Switch {
+	switch e.info.Domain {
+	case Switch:
 		log.Info("command", "state", onOff(cmd.Bool))
-	} else {
+	case Number:
+		log.Info("command", "value", cmd.Float)
+	case Select:
+		log.Info("command", "option", cmd.Text)
+	default:
 		log.Info("command", "action", "press")
 	}
 	ctx, cancel := context.WithTimeout(ctx, CommandTimeout)
@@ -177,6 +188,21 @@ func (v *View) Subscribe(fn func(*Entity, State)) (cancel func()) {
 			fn(e, s)
 		}
 	})
+}
+
+// checkCommand refuses values outside a number's range or a select's options, whatever the transport.
+func (e *Entity) checkCommand(cmd Command) error {
+	switch e.info.Domain {
+	case Number:
+		if math.IsNaN(cmd.Float) || cmd.Float < e.info.Min || cmd.Float > e.info.Max {
+			return fmt.Errorf("%v is outside %v to %v", cmd.Float, e.info.Min, e.info.Max)
+		}
+	case Select:
+		if !slices.Contains(e.info.Options, cmd.Text) {
+			return fmt.Errorf("%q is not one of the options", cmd.Text)
+		}
+	}
+	return nil
 }
 
 func onOff(b bool) string {

@@ -21,10 +21,12 @@ const (
 	TextSensor   Domain = "text_sensor"
 	Switch       Domain = "switch"
 	Button       Domain = "button"
+	Number       Domain = "number"
+	Select       Domain = "select"
 )
 
 // Domains lists every domain, in the order the config sections are read.
-var Domains = []Domain{Sensor, BinarySensor, TextSensor, Switch, Button}
+var Domains = []Domain{Sensor, BinarySensor, TextSensor, Switch, Button, Number, Select}
 
 // Info describes an entity. Transports turn it into their own announcement format.
 type Info struct {
@@ -45,9 +47,17 @@ type Info struct {
 
 	// Switches
 	AssumedState bool
+
+	// Numbers (Unit above applies too)
+	Min, Max, Step float64
+	Mode           string // "auto", "box" or "slider"
+
+	// Selects
+	Options []string
 }
 
-// State is an entity's value. Sensors use Float, binary sensors and switches Bool, text sensors Text.
+// State is an entity's value. Sensors and numbers use Float, binary sensors and switches Bool, text
+// sensors and selects Text.
 type State struct {
 	Float   float64
 	Bool    bool
@@ -55,9 +65,12 @@ type State struct {
 	Missing bool // the value is unknown (a failed read, or not read yet)
 }
 
-// Command is a request from a transport. Switches read Bool; buttons ignore it.
+// Command is a request from a transport. Switches read Bool, numbers Float, selects Text; buttons
+// ignore it.
 type Command struct {
-	Bool bool
+	Bool  bool
+	Float float64
+	Text  string
 }
 
 // CommandFunc carries out a command on an entity.
@@ -116,6 +129,9 @@ func (e *Entity) commandFunc() CommandFunc {
 // first; a filter can drop the value.
 func (e *Entity) Publish(s State) {
 	e.mu.Lock()
+	if e.info.Domain == Number && !s.Missing && (math.IsNaN(s.Float) || math.IsInf(s.Float, 0)) {
+		s = State{Missing: true}
+	}
 	if e.info.Domain == Sensor && !s.Missing {
 		if math.IsNaN(s.Float) || math.IsInf(s.Float, 0) {
 			s = State{Missing: true}

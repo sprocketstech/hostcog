@@ -79,11 +79,19 @@ func TestDiscoveryStatesAndCommands(t *testing.T) {
 	cmds := make(chan bool, 2)
 	pump.OnCommand(func(_ context.Context, c core.Command) error { cmds <- c.Bool; pump.PublishBool(c.Bool); return nil })
 	fan.OnCommand(func(context.Context, core.Command) error { t.Error("fan is not controllable over mqtt"); return nil })
+	lo, hi := 0.0, 100.0
+	vol, _ := core.NewSetup(reg, log, core.Number, "x", 1, &runners).NewNumber(
+		core.NumberConfig{EntityConfig: core.EntityConfig{Name: "Volume"}, Min: &lo, Max: &hi, Step: 5, Mode: "slider"}, core.Info{})
+	prof, _ := core.NewSetup(reg, log, core.Select, "x", 1, &runners).NewSelect(
+		core.SelectConfig{EntityConfig: core.EntityConfig{Name: "Profile"}, Options: []string{"Quiet", "Loud"}}, core.Info{})
+	vals := make(chan core.Command, 4)
+	vol.OnCommand(func(_ context.Context, c core.Command) error { vals <- c; vol.PublishFloat(c.Float); return nil })
+	prof.OnCommand(func(_ context.Context, c core.Command) error { vals <- c; prof.PublishText(c.Text); return nil })
 	temp.PublishFloat(21.26)
 	pump.PublishBool(false)
 
 	var n yaml.Node
-	_ = yaml.Unmarshal([]byte(fmt.Sprintf("platform: mqtt\nbroker: tcp://%s\ncontrol: {allow: [pump]}\n", addr)), &n)
+	_ = yaml.Unmarshal([]byte(fmt.Sprintf("platform: mqtt\nbroker: tcp://%s\ncontrol: {allow: [pump, volume, profile]}\n", addr)), &n)
 	var common core.TransportConfig
 	_ = n.Content[0].Decode(&common)
 	s := &core.TransportSetup{ID: "mqtt", View: core.NewView(reg, "mqtt", common.Control, log), Log: log,
@@ -125,6 +133,31 @@ func TestDiscoveryStatesAndCommands(t *testing.T) {
 	rec.wait(t, "hostcog/box/switch/pump/state", "ON")
 	_ = broker.Publish("hostcog/box/switch/fan/set", []byte("ON"), false, 1)
 	time.Sleep(300 * time.Millisecond)
+
+	num := rec.wait(t, "homeassistant/number/box/volume/config", "")
+	if err := json.Unmarshal([]byte(num), &cfg); err != nil || cfg["min"] != 0.0 || cfg["max"] != 100.0 || cfg["step"] != 5.0 ||
+		cfg["mode"] != "slider" || cfg["command_topic"] != "hostcog/box/number/volume/set" {
+		t.Errorf("number discovery: %s", num)
+	}
+	sel := rec.wait(t, "homeassistant/select/box/profile/config", "")
+	if err := json.Unmarshal([]byte(sel), &cfg); err != nil || fmt.Sprint(cfg["options"]) != "[Quiet Loud]" {
+		t.Errorf("select discovery: %s", sel)
+	}
+	_ = broker.Publish("hostcog/box/number/volume/set", []byte("150"), false, 1) // out of range: refused
+	_ = broker.Publish("hostcog/box/number/volume/set", []byte("35"), false, 1)
+	_ = broker.Publish("hostcog/box/select/profile/set", []byte("Loud"), false, 1)
+	for i := 0; i < 2; i++ {
+		select {
+		case c := <-vals:
+			if c.Float != 35 && c.Text != "Loud" {
+				t.Errorf("unexpected command %+v", c)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("number/select command not delivered")
+		}
+	}
+	rec.wait(t, "hostcog/box/number/volume/state", "35")
+	rec.wait(t, "hostcog/box/select/profile/state", "Loud")
 
 	temp.PublishMissing()
 	rec.wait(t, "hostcog/box/sensor/temp/state", "None")

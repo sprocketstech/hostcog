@@ -61,7 +61,7 @@ type Agent struct {
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
 var macPattern = regexp.MustCompile(`^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$`)
 
-var sections = []string{"hostcog", "logger", "transports", "sensor", "binary_sensor", "text_sensor", "switch", "button"}
+var sections = []string{"hostcog", "logger", "transports", "sensor", "binary_sensor", "text_sensor", "switch", "button", "number", "select"}
 
 // Build reads a configuration and sets up every platform and transport. Nothing runs yet.
 func Build(doc *config.Document, logs *logging.Hub) (*Agent, error) {
