@@ -1,0 +1,11 @@
+/dist/
+/hostcog
+/hostcog.exe
+*.test
+*.out
+
+# Local configurations and keys
+secrets.yaml
+/hostcog.yaml
+/.venv/
+__pycache__/
