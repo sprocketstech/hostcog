@@ -75,8 +75,24 @@ sudo hostcog service install -user pi        # GPIO needs the gpio group, which 
 
 - **GPIO**: name pins by their header names (`pin: 17` or `pin: GPIO17`). hostcog finds the line by
   name, so the same configuration works on the Pi 5, whose header is on a different GPIO chip.
+- **I2C**: enable it with `sudo raspi-config nonint do_i2c 0` (or `dtparam=i2c_arm=on` in
+  `/boot/firmware/config.txt`) and reboot. Sensors go on bus 1: SDA on pin 3, SCL on pin 5. The unit adds
+  the `i2c` group. Several sensors can share the bus; hostcog keeps their transfers apart.
+
+  ```yaml
+  sensor:
+    - platform: bme280
+      address: 0x76            # 0x77 when SDO is tied high
+      update_interval: 30s
+      temperature:
+        name: Room temperature
+      pressure:
+        name: Room pressure
+      humidity:
+        name: Room humidity
+  ```
 - **1-Wire**: add `dtoverlay=w1-gpio` to `/boot/firmware/config.txt` (data on GPIO4) and reboot.
-- **Throttling**: read from sysfs, or `vcgencmd` on older kernels.
+- **Throttling**: read from sysfs where the kernel offers it, otherwise from `vcgencmd`.
 - Running as root is needed only for `power` buttons and `service` switches, unless polkit or sudoers
   grant the user those rights.
 
@@ -131,6 +147,8 @@ outside the range or the options, whichever transport sent it.
 | sensor | `temperature` | `sensor_key` (default: the CPU or SoC sensor) | Linux, macOS; Windows only where WMI reports it |
 | sensor | `processes` | | all |
 | sensor | `onewire` | `address` (default: the only sensor on the bus) | Linux |
+| sensor | `bme280` | `bus` (default 1), `address` (default `0x76`); `temperature`, `pressure`, `humidity`: each a sensor with its own `name`. Also reads the BMP280 (no humidity) | Linux |
+| sensor | `sht3xd` | `bus` (default 1), `address` (default `0x44`); `temperature`, `humidity`. SHT30, SHT31, SHT35 | Linux |
 | sensor | `command` | `command`, `timeout`: the first number in the output | all |
 | binary_sensor | `service` | `service`: systemd unit or Windows service name | Linux, Windows |
 | binary_sensor | `process` | `process`: program name | all |

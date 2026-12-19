@@ -12,6 +12,7 @@ Prometheus, configured in ESPHome-style YAML. User docs are in README.md.
 | `internal/core` | Entities, registry, per-transport `View` (exposure + control policy + audit log), platform/transport registries |
 | `internal/app` | Builds an agent from a config and runs it; stable MAC from the machine ID |
 | `internal/platform/*` | Platforms, registered from `init()`; linked in by `internal/platform/all` |
+| `internal/i2c` | `/dev/i2c-N` access (Linux), one lock per bus; drivers take the `i2c.Device` interface so they test against fakes |
 | `internal/transport/*` | `esphomeapi`, `mqtt`, `prometheus` |
 | `internal/service` | Windows service, systemd unit, launchd plist |
 
@@ -27,6 +28,8 @@ Prometheus, configured in ESPHome-style YAML. User docs are in README.md.
   field when adding one. Framing follows `aioesphomeapi/_frame_helper/{noise,plain_text}.py`.
   `SwitchStateResponse.missing_state` is field 4, unlike the other state messages.
 - Never add a transport message that runs arbitrary commands.
+- Chip drivers cite the datasheet section for registers, timing and formulas, and test against the
+  datasheet's worked example where it has one (`bme280`: BMP280 example; `sht3xd`: CRC example).
 
 ## Checks
 
@@ -37,5 +40,6 @@ GOOS=linux GOARCH=arm64 go build ./cmd/hostcog      # and linux/arm (GOARM 6, 7)
 python tools/e2e/esphome_client.py HOST --key KEY   # against a running agent, with aioesphomeapi
 ```
 
-Not covered by tests: GPIO, 1-Wire and throttling on a real Pi; Home Assistant itself (aioesphomeapi is
+Not covered by tests: GPIO, 1-Wire, and I2C sensors on real hardware (the I2C error paths were run on a
+Pi 4); Home Assistant itself (aioesphomeapi is
 the library it uses); service install on each system; Windows power actions.

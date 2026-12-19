@@ -2,6 +2,7 @@
 package all
 
 import (
+	_ "sprockets.tech/hostcog/internal/platform/bme280"
 	_ "sprockets.tech/hostcog/internal/platform/command"
 	_ "sprockets.tech/hostcog/internal/platform/gpio"
 	_ "sprockets.tech/hostcog/internal/platform/netcheck"
@@ -10,5 +11,6 @@ import (
 	_ "sprockets.tech/hostcog/internal/platform/process"
 	_ "sprockets.tech/hostcog/internal/platform/raspberrypi"
 	_ "sprockets.tech/hostcog/internal/platform/services"
+	_ "sprockets.tech/hostcog/internal/platform/sht3xd"
 	_ "sprockets.tech/hostcog/internal/platform/system"
 )

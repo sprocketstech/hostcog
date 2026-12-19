@@ -24,6 +24,12 @@ sensor:
     path: /
   - platform: uptime
     name: Uptime
+  - platform: bme280         # I2C bus 1 (pins 3, 5); enable I2C first (README.md#raspberry-pi)
+    address: 0x76
+    temperature:
+      name: Garage temperature
+    humidity:
+      name: Garage humidity
   - platform: onewire        # needs dtoverlay=w1-gpio in /boot/firmware/config.txt (data on GPIO4)
     name: Freezer temperature
     filters:
