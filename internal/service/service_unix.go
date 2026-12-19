@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -62,8 +63,10 @@ Restart=always
 RestartSec=5
 `, quoteArg(exe), quoteArg(configPath))
 	if opts.User != "" {
-		// gpio, i2c, spi: the groups Raspberry Pi OS uses for hardware access; missing ones are ignored.
-		fmt.Fprintf(&b, "User=%s\nSupplementaryGroups=-gpio -i2c -spi\n", opts.User)
+		fmt.Fprintf(&b, "User=%s\n", opts.User)
+		if groups := hardwareGroups(); len(groups) > 0 {
+			fmt.Fprintf(&b, "SupplementaryGroups=%s\n", strings.Join(groups, " "))
+		}
 	}
 	b.WriteString("\n[Install]\nWantedBy=multi-user.target\n")
 	if err := os.WriteFile(unitPath, []byte(b.String()), 0o644); err != nil {
@@ -76,6 +79,18 @@ RestartSec=5
 	}
 	fmt.Printf("installed and started %s (config %s)\n", unitPath, configPath)
 	return nil
+}
+
+// hardwareGroups returns those of gpio, i2c and spi (the groups Raspberry Pi OS uses for hardware
+// access) that exist here. systemd refuses to start a unit that names a missing group.
+func hardwareGroups() []string {
+	var have []string
+	for _, g := range []string{"gpio", "i2c", "spi"} {
+		if _, err := user.LookupGroup(g); err == nil {
+			have = append(have, g)
+		}
+	}
+	return have
 }
 
 // Uninstall stops and removes the service.
