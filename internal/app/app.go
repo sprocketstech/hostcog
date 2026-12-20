@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -24,8 +25,20 @@ import (
 	"sprockets.tech/hostcog/internal/plugin"
 )
 
-// Version is set at build time with -ldflags "-X sprockets.tech/hostcog/internal/app.Version=..."
-var Version = "0.1.0-dev"
+// Version is set at build time with -ldflags "-X sprockets.tech/hostcog/internal/app.Version=...".
+// Without it, the module version Go records in the binary is used (`go install ...@v0.1.0` gives
+// 0.1.0), and failing that "dev".
+var Version = ""
+
+func init() {
+	if Version != "" {
+		return
+	}
+	Version = "dev"
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		Version = strings.TrimPrefix(bi.Main.Version, "v")
+	}
+}
 
 // Project is the project name announced to ESPHome clients.
 const Project = "sprocketstech.hostcog"
