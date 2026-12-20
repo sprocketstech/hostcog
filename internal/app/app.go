@@ -21,6 +21,7 @@ import (
 	"sprockets.tech/hostcog/internal/config"
 	"sprockets.tech/hostcog/internal/core"
 	"sprockets.tech/hostcog/internal/logging"
+	"sprockets.tech/hostcog/internal/plugin"
 )
 
 // Version is set at build time with -ldflags "-X sprockets.tech/hostcog/internal/app.Version=..."
@@ -56,12 +57,13 @@ type Agent struct {
 	transports []transportEntry
 	runners    []func(context.Context)
 	logFile    io.Closer
+	shared     map[string]any
 }
 
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
 var macPattern = regexp.MustCompile(`^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$`)
 
-var sections = []string{"hostcog", "logger", "transports", "sensor", "binary_sensor", "text_sensor", "switch", "button", "number", "select"}
+var sections = []string{"hostcog", "logger", "transports", "sensor", "binary_sensor", "text_sensor", "switch", "button", "number", "select", "plugins"}
 
 // Build reads a configuration and sets up every platform and transport. Nothing runs yet.
 func Build(doc *config.Document, logs *logging.Hub) (*Agent, error) {
@@ -118,10 +120,22 @@ func Build(doc *config.Document, logs *logging.Hub) (*Agent, error) {
 	}
 	logs.SetOutput(out, level)
 
+	plugins, err := plugin.Parse(doc.Section("plugins"), a.Log, Version)
+	if err != nil {
+		return nil, err
+	}
+	a.shared = map[string]any{plugin.SharedKey: plugins}
 	for _, d := range core.Domains {
 		if err := a.buildEntities(doc, d); err != nil {
 			return nil, err
 		}
+	}
+	for _, p := range plugins.Processes() {
+		if p.Entities() == 0 {
+			a.Log.Warn("plugin serves no entities; not starting it", "plugin", p.ID())
+			continue
+		}
+		a.runners = append(a.runners, p.Run)
 	}
 	if err := a.buildTransports(doc); err != nil {
 		return nil, err
@@ -150,6 +164,7 @@ func (a *Agent) buildEntities(doc *config.Document, d core.Domain) error {
 			return fmt.Errorf("line %d: %s: unknown platform %q (available here: %s)", n.Line, d, common.Platform, strings.Join(core.PlatformNames(d), ", "))
 		}
 		s := core.NewSetup(a.Registry, a.Log, d, common.Platform, n.Line, &a.runners)
+		s.Shared = a.shared
 		if err := f(s, n); err != nil {
 			if strings.HasPrefix(err.Error(), "line ") {
 				return err

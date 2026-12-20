@@ -115,6 +115,9 @@ type Setup struct {
 	Domain   Domain
 	Platform string
 	Line     int
+	// Shared carries agent-wide services set up before the entities, by name (for example the
+	// "plugins" set). Nil in tests that don't need any.
+	Shared map[string]any
 
 	runners *[]func(context.Context)
 }

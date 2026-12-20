@@ -98,7 +98,7 @@ sudo hostcog service install -user pi        # GPIO needs the gpio group, which 
 
 ## Configuration
 
-A configuration has these sections: `hostcog`, `logger`, `transports`, and one per entity domain:
+A configuration has these sections: `hostcog`, `logger`, `transports`, `plugins`, and one per entity domain:
 `sensor`, `binary_sensor`, `text_sensor`, `switch`, `button`, `number`, `select`. `!secret name` reads `secrets.yaml` next to
 the file; `!env VAR` (or `!env VAR:-default`) reads an environment variable. Durations are written
 `500ms`, `10s`, `5min`, `1h`.
@@ -201,6 +201,26 @@ pin:
   chip: gpiochip0        # optional
   mode: input_pullup     # input, input_pullup, input_pulldown; output, output_open_drain
   inverted: true
+```
+
+### Plugins
+
+A plugin is a program in any language that serves entities hostcog has no platform for. It talks to
+hostcog in JSON lines on its standard input and output; hostcog starts it, restarts it, and applies the
+same control policy to it. The configuration still declares every entity, with `platform: plugin`.
+See [docs/plugins.md](docs/plugins.md) for the protocol, and
+[examples/plugins/demo.py](examples/plugins/demo.py) for a short plugin in Python that needs only the standard library.
+
+```yaml
+plugins:
+  - id: weather
+    command: [python3, /opt/hostcog/weather.py]
+sensor:
+  - platform: plugin
+    plugin: weather
+    key: outdoor_temp
+    name: Outdoor temperature
+    unit_of_measurement: °C
 ```
 
 ### Transports

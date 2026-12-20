@@ -34,20 +34,7 @@ func RunEnv(ctx context.Context, c config.Command, timeout time.Duration, env []
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	var cmd *exec.Cmd
-	if c.Shell {
-		if runtime.GOOS == "windows" {
-			cmd = exec.CommandContext(ctx, "cmd.exe", "/C", c.Args[0])
-		} else {
-			cmd = exec.CommandContext(ctx, "/bin/sh", "-c", c.Args[0])
-		}
-	} else {
-		cmd = exec.CommandContext(ctx, c.Args[0], c.Args[1:]...)
-	}
-	if len(env) > 0 {
-		cmd.Env = append(os.Environ(), env...)
-	}
-	hideWindow(cmd)
+	cmd := Command(ctx, c, env)
 	var out, errb bytes.Buffer
 	cmd.Stdout = &limitWriter{b: &out, n: 64 << 10}
 	cmd.Stderr = &limitWriter{b: &errb, n: 16 << 10}
@@ -66,6 +53,26 @@ func RunEnv(ctx context.Context, c config.Command, timeout time.Duration, env []
 		return res, err
 	}
 	return res, nil
+}
+
+// Command prepares c to run (through the shell for a string), with extra environment variables and no
+// console window. The caller wires up its input and output and starts it; ctx ending kills it.
+func Command(ctx context.Context, c config.Command, env []string) *exec.Cmd {
+	var cmd *exec.Cmd
+	if c.Shell {
+		if runtime.GOOS == "windows" {
+			cmd = exec.CommandContext(ctx, "cmd.exe", "/C", c.Args[0])
+		} else {
+			cmd = exec.CommandContext(ctx, "/bin/sh", "-c", c.Args[0])
+		}
+	} else {
+		cmd = exec.CommandContext(ctx, c.Args[0], c.Args[1:]...)
+	}
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
+	hideWindow(cmd)
+	return cmd
 }
 
 // limitWriter keeps the first n bytes and discards the rest.
