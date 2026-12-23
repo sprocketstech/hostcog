@@ -1,0 +1,62 @@
+# A Linux server reporting to Home Assistant over MQTT (it's off-site, so Home Assistant can't
+# reach it directly) and to Prometheus. MQTT may restart nginx; nothing else is controllable.
+
+hostcog:
+  name: web-01
+  friendly_name: Web server 01
+
+transports:
+  - platform: mqtt
+    broker: ssl://mqtt.example.com:8883
+    username: web-01
+    password: !secret mqtt_password
+    discovery: true          # Home Assistant MQTT discovery (default)
+    control:
+      allow: [nginx]
+  - platform: prometheus
+    listen: 127.0.0.1:9273   # read-only
+
+sensor:
+  - platform: cpu
+    name: CPU load
+  - platform: load
+    name: Load 5 min
+    period: 5
+  - platform: memory
+    name: Memory available
+    type: available
+  - platform: disk
+    name: Root used
+    path: /
+  - platform: disk
+    name: Data used
+    path: /srv
+  - platform: command
+    name: Mail queue
+    command: "mailq | grep -c '^[A-F0-9]' || true"
+    update_interval: 5min
+    unit_of_measurement: messages
+
+binary_sensor:
+  - platform: service
+    name: Postgres running
+    service: postgresql
+  - platform: tcp
+    name: HTTPS answering
+    host: 127.0.0.1
+    port: 443
+
+switch:
+  - platform: service
+    name: Nginx
+    id: nginx
+    service: nginx
+
+text_sensor:
+  - platform: host_info
+    name: Kernel
+    info: kernel
+  - platform: command
+    name: Pending updates
+    command: "apt list --upgradable 2>/dev/null | tail -n +2 | wc -l"
+    update_interval: 1h

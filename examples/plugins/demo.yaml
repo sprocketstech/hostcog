@@ -1,0 +1,33 @@
+# Runs examples/plugins/demo.py as a plugin. From the repository root:
+#   hostcog run -c examples/plugins/demo.yaml
+hostcog:
+  name: plugin-demo
+
+transports:
+  - platform: esphome_api
+    encryption:
+      key: !secret api_key
+    control: true
+
+plugins:
+  - id: demo
+    command: [python3, examples/plugins/demo.py]   # "python" on Windows
+
+sensor:
+  - platform: plugin
+    plugin: demo
+    name: Counter
+    config: {step: 2}
+switch:
+  - platform: plugin
+    plugin: demo
+    name: Demo switch
+select:
+  - platform: plugin
+    plugin: demo
+    name: Demo mode
+    options: [eco, normal, boost]
+button:
+  - platform: plugin
+    plugin: demo
+    name: Demo button

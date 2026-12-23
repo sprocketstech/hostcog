@@ -1,0 +1,56 @@
+# A Windows PC. Save as C:\ProgramData\hostcog\hostcog.yaml, then from an administrator prompt:
+#   hostcog service install
+# The service runs as LocalSystem: it can control services and power, but not lock the screen
+# (services can't reach the desktop).
+
+hostcog:
+  name: office-pc
+  friendly_name: Office PC
+
+transports:
+  - platform: esphome_api
+    encryption:
+      key: !secret api_key
+    control:
+      allow: [reboot, sleep, backup, print_spooler]   # entity ids Home Assistant may command
+
+sensor:
+  - platform: cpu
+    name: CPU load
+  - platform: memory
+    name: Memory used
+  - platform: disk
+    name: C drive free
+    path: 'C:\'
+    type: free
+  - platform: network
+    name: Download rate
+    type: rx_rate
+    update_interval: 10s
+  - platform: uptime
+    name: Uptime
+
+binary_sensor:
+  - platform: process
+    name: Steam running
+    process: steam.exe
+  - platform: ping
+    name: NAS reachable
+    host: 192.168.1.20
+
+switch:
+  - platform: service
+    name: Print spooler
+    service: Spooler         # the service name (sc query), not the display name
+
+button:
+  - platform: power
+    name: Reboot
+    action: reboot
+  - platform: power
+    name: Sleep
+    action: sleep            # hibernates instead when hibernation is enabled
+  - platform: command
+    name: Backup
+    command: ['C:\Tools\backup.cmd']
+    timeout: 10min

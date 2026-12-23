@@ -1,0 +1,71 @@
+# A Raspberry Pi: system health, a door contact, a relay, and a DS18B20 on 1-Wire.
+# Install: see README.md#raspberry-pi. Validate with: hostcog validate -c raspberry-pi.yaml
+
+hostcog:
+  name: garage-pi            # lower case, digits, dashes; Home Assistant's device name
+  friendly_name: Garage Pi
+  area: Garage
+
+transports:
+  - platform: esphome_api    # Home Assistant finds it under Settings > Devices > ESPHome
+    encryption:
+      key: !secret api_key   # make one with: hostcog keygen
+    control: true            # Home Assistant may switch the relay and press buttons
+
+sensor:
+  - platform: cpu
+    name: CPU load
+  - platform: temperature    # the SoC sensor (cpu_thermal)
+    name: CPU temperature
+  - platform: memory
+    name: Memory used
+  - platform: disk
+    name: SD card used
+    path: /
+  - platform: uptime
+    name: Uptime
+  - platform: bme280         # I2C bus 1 (pins 3, 5); enable I2C first (README.md#raspberry-pi)
+    address: 0x76
+    temperature:
+      name: Garage temperature
+    humidity:
+      name: Garage humidity
+  - platform: onewire        # needs dtoverlay=w1-gpio in /boot/firmware/config.txt (data on GPIO4)
+    name: Freezer temperature
+    filters:
+      - round: 1
+
+binary_sensor:
+  - platform: raspberry_pi
+    name: Under-voltage
+    flag: under_voltage
+  - platform: raspberry_pi
+    name: Throttled since boot
+    flag: throttled
+    since_boot: true
+  - platform: gpio
+    name: Garage door
+    device_class: garage_door
+    pin:
+      number: 17             # header name GPIO17 (pin 11); works on the Pi 5 too
+      mode: input_pullup     # contact between GPIO17 and GND
+      inverted: true         # closed contact (low) = door closed = off
+    debounce: 50ms
+
+switch:
+  - platform: gpio
+    name: Garage light relay
+    pin: 27
+    restore_mode: always_off
+
+text_sensor:
+  - platform: host_info
+    name: IP address
+    info: ip_address
+
+button:
+  - platform: power
+    name: Reboot
+    action: reboot
+  - platform: restart
+    name: Restart hostcog
